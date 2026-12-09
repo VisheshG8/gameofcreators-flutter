@@ -12,16 +12,26 @@ void main() async {
   // Create global navigator key for notifications
   final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
-  // 1. Initialize Services
-  await AuthService.initializeSupabase();
-  await NotificationService().initialize(navigatorKey: navigatorKey);
-  await NotificationService().requestPermission();
-
-  // 2. Set preferred orientations
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
+  // 1. Initialize Services (in parallel - both only set things up locally)
+  await Future.wait([
+    AuthService.initializeSupabase(),
+    NotificationService().initialize(navigatorKey: navigatorKey),
+    // 2. Set preferred orientations
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]),
   ]);
+
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: AppConstants.backgroundColor,
+      systemNavigationBarIconBrightness: Brightness.light,
+    ),
+  );
 
   // 3. --- COLD START & DEEP LINK FIX ---
   // We catch the link HERE, before the UI loads.
@@ -61,6 +71,12 @@ void main() async {
   // -------------------------------------
 
   runApp(GameOfCreatorsApp(navigatorKey: navigatorKey));
+
+  // Ask for notification permission once the app is on screen, instead of
+  // holding the launch behind the permission prompt.
+  Future.delayed(const Duration(seconds: 3), () {
+    NotificationService().requestPermission();
+  });
 }
 
 class GameOfCreatorsApp extends StatelessWidget {
@@ -74,26 +90,65 @@ class GameOfCreatorsApp extends StatelessWidget {
       navigatorKey: navigatorKey,
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppConstants.primaryColor,
-          brightness: Brightness.dark,
-        ),
-        scaffoldBackgroundColor: AppConstants.backgroundColor,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: AppConstants.backgroundColor,
-          elevation: 0,
-          systemOverlayStyle: SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            statusBarIconBrightness: Brightness.light,
-          ),
-        ),
-        progressIndicatorTheme: const ProgressIndicatorThemeData(
-          color: AppConstants.primaryColor,
-        ),
-      ),
+      theme: _buildTheme(),
       home: const SplashScreen(),
     );
   }
+}
+
+/// Dark theme matching the web platform: black surfaces, white text,
+/// orange accent.
+/// Exposed for screenshot tests.
+ThemeData buildThemeForTests() => _buildTheme();
+
+ThemeData _buildTheme() {
+  final scheme = ColorScheme.fromSeed(
+    seedColor: AppConstants.primaryColor,
+    brightness: Brightness.dark,
+  ).copyWith(
+    primary: AppConstants.primaryColor,
+    onPrimary: Colors.white,
+    surface: AppConstants.surfaceColor,
+    onSurface: AppConstants.textColor,
+    error: AppConstants.errorColor,
+  );
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: AppConstants.backgroundColor,
+    canvasColor: AppConstants.backgroundColor,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: AppConstants.backgroundColor,
+      elevation: 0,
+      systemOverlayStyle: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+      ),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: AppConstants.primaryColor,
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: const Color(0xFF1C1C1C),
+      contentTextStyle: const TextStyle(
+        color: AppConstants.textColor,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+      ),
+      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppConstants.borderColor),
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: AppConstants.surfaceColor,
+      dragHandleColor: Color(0xFF3F3F46),
+    ),
+    listTileTheme: const ListTileThemeData(
+      iconColor: AppConstants.textColor,
+      textColor: AppConstants.textColor,
+    ),
+  );
 }

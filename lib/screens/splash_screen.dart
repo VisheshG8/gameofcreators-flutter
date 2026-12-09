@@ -5,6 +5,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import '../constants/app_constants.dart';
 import '../services/notification_service.dart';
+import '../widgets/brand_logo.dart';
 import 'webview_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -23,6 +24,9 @@ class _SplashScreenState extends State<SplashScreen>
   String? _initialUrl; // URL to load when WebView opens
   bool _coldStartChecked = false;
   WebViewController? _preloadedController; // Preloaded WebView for instant display
+  bool _pageReady = false; // Preloaded page has painted enough to show
+  bool _navigated = false;
+  final Stopwatch _shownFor = Stopwatch()..start();
 
   @override
   void initState() {
@@ -38,7 +42,7 @@ class _SplashScreenState extends State<SplashScreen>
     // Initialize animations
     _animationController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 600),
     );
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
@@ -48,7 +52,7 @@ class _SplashScreenState extends State<SplashScreen>
       ),
     );
 
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
+    _scaleAnimation = Tween<double>(begin: 0.92, end: 1.0).animate(
       CurvedAnimation(
         parent: _animationController,
         curve: const Interval(0.0, 0.6, curve: Curves.easeOutCubic),
@@ -94,41 +98,11 @@ class _SplashScreenState extends State<SplashScreen>
       if (_preloadedController!.platform is AndroidWebViewController) {
         final androidController = _preloadedController!.platform as AndroidWebViewController;
 
-        // AGGRESSIVE PERFORMANCE SETTINGS FOR ANDROID
         androidController.setMediaPlaybackRequiresUserGesture(false);
-
-        // CRITICAL: Enable aggressive caching modes
-        androidController.enableZoom(false); // Disable zoom for faster rendering
-
-        // Set optimized User-Agent
-        androidController.setUserAgent(
-          'Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 GameOfCreators-Mobile/Android',
+        androidController.enableZoom(false);
+        await androidController.setUserAgent(
+          await WebViewScreen.androidUserAgent(androidController),
         );
-
-        // CRITICAL ANDROID WEBVIEW SETTINGS - Must be called early!
-        // These dramatically improve loading speed
-        try {
-          // Note: Some methods may not be available in all webview_flutter versions
-          // Wrap in try-catch to ensure app doesn't crash
-
-          // Use reflection or platform channel for advanced settings
-          debugPrint('⚙️ Applying advanced Android WebView settings...');
-        } catch (e) {
-          debugPrint('⚠️ Could not apply all Android settings: $e');
-        }
-
-        // PERFORMANCE BOOST: Inject performance settings immediately
-        androidController.runJavaScript('''
-          // Disable smooth scrolling for instant response
-          document.documentElement.style.scrollBehavior = 'auto';
-
-          // Reduce paint complexity
-          document.documentElement.style.willChange = 'transform';
-
-          // Enable GPU acceleration
-          document.body.style.transform = 'translateZ(0)';
-          document.body.style.backfaceVisibility = 'hidden';
-        ''');
       } else if (_preloadedController!.platform is WebKitWebViewController) {
         final iosController = _preloadedController!.platform as WebKitWebViewController;
 
@@ -137,17 +111,24 @@ class _SplashScreenState extends State<SplashScreen>
           'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1 GameOfCreators-Mobile/iOS',
         );
 
-        // iOS performance settings
-        iosController.runJavaScript('''
-          // iOS-specific optimizations
-          document.documentElement.style.webkitOverflowScrolling = 'touch';
-          document.body.style.transform = 'translateZ(0)';
-        ''');
       }
 
       // Determine URL to preload
       final urlToPreload = _initialUrl ?? AppConstants.websiteUrl;
       debugPrint('🌐 Preloading URL: $urlToPreload');
+
+      // Leave the splash as soon as the page has painted enough to show
+      await _preloadedController!.setNavigationDelegate(
+        NavigationDelegate(
+          onProgress: (progress) {
+            if (progress >= 70) _markPageReady();
+          },
+          onPageFinished: (_) => _markPageReady(),
+          onWebResourceError: (error) {
+            if (error.isForMainFrame ?? true) _markPageReady();
+          },
+        ),
+      );
 
       // Start loading the URL in background
       await _preloadedController!.loadRequest(Uri.parse(urlToPreload));
@@ -156,6 +137,7 @@ class _SplashScreenState extends State<SplashScreen>
     } catch (e) {
       debugPrint('⚠️ WebView preload failed (will load normally): $e');
       _preloadedController = null;
+      _markPageReady();
     }
   }
 
@@ -182,20 +164,36 @@ class _SplashScreenState extends State<SplashScreen>
     }
   }
 
-  /// Navigate to WebView after cold start check and splash animation
+  void _markPageReady() {
+    if (_pageReady) return;
+    _pageReady = true;
+    _navigateToWebView();
+  }
+
+  /// Leave the splash once the cold start check is done and the page is
+  /// ready (or the max wait has passed), but never before the min duration.
   void _navigateToWebView() {
-    // Wait for minimum splash duration
-    Future.delayed(AppConstants.splashDuration, () {
-      if (mounted && _coldStartChecked) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (context) => WebViewScreen(
-              initialUrl: _initialUrl,
-              preloadedController: _preloadedController, // Pass preloaded controller
-            ),
+    if (!_coldStartChecked) return;
+    if (!_pageReady) {
+      // Safety net: don't keep people on the splash if the network is slow
+      Future.delayed(AppConstants.splashMaxDuration, _markPageReady);
+      return;
+    }
+    final wait = AppConstants.splashMinDuration - _shownFor.elapsed;
+    Future.delayed(wait.isNegative ? Duration.zero : wait, () {
+      if (!mounted || _navigated) return;
+      _navigated = true;
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder(
+          transitionDuration: const Duration(milliseconds: 250),
+          pageBuilder: (_, _, _) => WebViewScreen(
+            initialUrl: _initialUrl,
+            preloadedController: _preloadedController,
           ),
-        );
-      }
+          transitionsBuilder: (_, animation, _, child) =>
+              FadeTransition(opacity: animation, child: child),
+        ),
+      );
     });
   }
 
@@ -209,34 +207,19 @@ class _SplashScreenState extends State<SplashScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppConstants.splashBackground,
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: AppConstants.splashGradientColors,
-          ),
-        ),
-        child: Center(
-          child: AnimatedBuilder(
-            animation: _animationController,
-            builder: (context, child) {
-              return Opacity(
-                opacity: _fadeAnimation.value,
-                child: Transform.scale(
-                  scale: _scaleAnimation.value,
-                  child: child,
-                ),
-              );
-            },
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // SVG Logo
-                Image.asset('assets/logo.png', width: 200, height: 200),
-              ],
-            ),
-          ),
+      body: Center(
+        child: AnimatedBuilder(
+          animation: _animationController,
+          builder: (context, child) {
+            return Opacity(
+              opacity: _fadeAnimation.value,
+              child: Transform.scale(
+                scale: _scaleAnimation.value,
+                child: child,
+              ),
+            );
+          },
+          child: const BrandLogo(size: 96),
         ),
       ),
     );

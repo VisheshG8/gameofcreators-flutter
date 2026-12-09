@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
+import 'brand_logo.dart';
 
+/// Full-screen loading state shown while the first page loads.
 class LoadingWidget extends StatelessWidget {
   final String? message;
   final double? progress;
@@ -9,60 +11,44 @@ class LoadingWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: AppConstants.splashGradientColors,
-        ),
-      ),
+    final hasProgress = progress != null && progress! > 0;
+    return ColoredBox(
+      color: AppConstants.backgroundColor,
       child: Center(
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Animated loading indicator
-            if (progress == null)
-              const SizedBox(
-                width: 60,
-                height: 60,
-                child: CircularProgressIndicator(
-                  strokeWidth: 4,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    AppConstants.primaryColor,
-                  ),
-                ),
-              )
-            else
-              SizedBox(
-                width: 60,
-                height: 60,
-                child: CircularProgressIndicator(
-                  value: progress,
-                  strokeWidth: 4,
+            const BrandLogo(size: 72, showWordmark: false),
+            const SizedBox(height: 32),
+            SizedBox(
+              width: 140,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  value: hasProgress ? progress : null,
+                  minHeight: 3,
+                  backgroundColor: AppConstants.borderColor,
                   valueColor: const AlwaysStoppedAnimation<Color>(
                     AppConstants.primaryColor,
                   ),
-                  backgroundColor: Colors.white24,
                 ),
               ),
-
-            const SizedBox(height: 24),
-
-            // Loading message
-            if (message != null)
+            ),
+            if (message != null) ...[
+              const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 32),
                 child: Text(
                   message!,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
+                    color: AppConstants.secondaryColor,
+                    fontSize: 13,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
+            ],
           ],
         ),
       ),
@@ -80,10 +66,10 @@ class InlineLoadingWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: SizedBox(
-        width: size ?? 40,
-        height: size ?? 40,
+        width: size ?? 32,
+        height: size ?? 32,
         child: CircularProgressIndicator(
-          strokeWidth: 3,
+          strokeWidth: 2.5,
           valueColor: AlwaysStoppedAnimation<Color>(
             color ?? AppConstants.primaryColor,
           ),

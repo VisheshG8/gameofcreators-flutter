@@ -25,6 +25,7 @@ class NotificationService {
   bool get isInitialized => _isInitialized;
 
   // Global key for showing snackbars from anywhere
+  // ignore: unused_field
   GlobalKey<NavigatorState>? _navigatorKey;
 
   // WebView controller reference for navigation
@@ -345,7 +346,7 @@ class NotificationService {
 
       // Create our app notification model
       final appNotification = AppNotification(
-        notificationId: notification.notificationId ?? '',
+        notificationId: notification.notificationId,
         title: notification.title ?? 'No Title',
         body: notification.body ?? 'No Body',
         additionalData: notification.additionalData ?? {},
@@ -357,11 +358,8 @@ class NotificationService {
         name: 'NotificationService',
       );
 
-      // Show a snackbar to user (if navigator key is available)
-      _showNotificationSnackbar(
-        title: appNotification.title,
-        body: appNotification.body,
-      );
+      // The system shows the notification itself (heads-up), so no extra
+      // in-app banner: showing both made every notification appear twice.
 
       // Allow the notification to be displayed
       event.notification.display();
@@ -393,7 +391,7 @@ class NotificationService {
 
       // Create our app notification model
       final appNotification = AppNotification(
-        notificationId: notification.notificationId ?? '',
+        notificationId: notification.notificationId,
         title: notification.title ?? 'No Title',
         body: notification.body ?? 'No Body',
         additionalData: notification.additionalData ?? {},
@@ -439,19 +437,6 @@ class NotificationService {
 
           // Navigate to the URL in webview
           navigateToUrl(url);
-
-          // Show feedback to user
-          if (_navigatorKey?.currentContext != null) {
-            final context = _navigatorKey!.currentContext!;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Opening: ${appNotification.title}'),
-                duration: const Duration(seconds: 2),
-                behavior: SnackBarBehavior.floating,
-                backgroundColor: Colors.green,
-              ),
-            );
-          }
         }
       } else {
         // No additional data - just log that notification was clicked
@@ -466,41 +451,6 @@ class NotificationService {
         name: 'NotificationService',
         error: e,
         stackTrace: stackTrace,
-      );
-    }
-  }
-
-  /// Show a snackbar when notification is received in foreground
-  void _showNotificationSnackbar({
-    required String title,
-    required String body,
-  }) {
-    if (_navigatorKey?.currentContext != null) {
-      final context = _navigatorKey!.currentContext!;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(body, style: const TextStyle(fontSize: 12)),
-            ],
-          ),
-          duration: const Duration(seconds: 4),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
       );
     }
   }
@@ -573,7 +523,7 @@ class NotificationService {
   /// Check if user has granted notification permission
   Future<bool> hasPermission() async {
     try {
-      final permission = await OneSignal.Notifications.permission;
+      final permission = OneSignal.Notifications.permission;
       return permission;
     } catch (e, stackTrace) {
       developer.log(
