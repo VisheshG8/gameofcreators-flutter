@@ -58,8 +58,15 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
 
-            // Use release signing config
-            signingConfig = signingConfigs.getByName("release")
+            // Sign with the upload key when android/key.properties exists.
+            // Without it (e.g. the GitHub Actions build) the .aab is left
+            // unsigned so it can be signed separately with jarsigner, and
+            // the test APK uses the debug key.
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
         }
     }
 }
