@@ -28,12 +28,18 @@ jobs:
       - run: flutter test
       - name: Build unsigned release bundle
         run: flutter build appbundle --release
-      - name: Build test APK (debug-signed, for installing on a phone)
-        run: flutter build apk --release
+      - name: Build test APK (signed with a throwaway debug key, for installing on a phone)
+        run: |
+          flutter build apk --release
+          APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          keytool -genkeypair -keystore /tmp/test.jks -storepass android -keypass android \
+            -alias test -keyalg RSA -keysize 2048 -validity 365 -dname "CN=GoC test build"
+          $APKSIGNER sign --ks /tmp/test.jks --ks-pass pass:android --ks-key-alias test \
+            --out build/app/outputs/flutter-apk/goc-test.apk build/app/outputs/flutter-apk/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: goc-android-${{ github.sha }}
           path: |
             build/app/outputs/bundle/release/app-release.aab
-            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/goc-test.apk
           retention-days: 14
