@@ -7,7 +7,7 @@ import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
+import 'package:file_picker/file_picker.dart';
 import '../constants/app_constants.dart';
 import '../widgets/error_widget.dart';
 import '../widgets/loading_widget.dart';
@@ -26,6 +26,29 @@ class WebViewScreen extends StatefulWidget {
 
   @override
   State<WebViewScreen> createState() => _WebViewScreenState();
+
+  /// The device's real WebView user agent with the "wv" (WebView) marker
+  /// removed, so Google sign-in pages accept it, plus our app tag so the
+  /// website can tell it's running inside the app. Replaces the old
+  /// hard-coded "Chrome 120 / Android 10" string, which got more out of date
+  /// with every Chrome release.
+  static Future<String> androidUserAgent(
+    AndroidWebViewController controller,
+  ) async {
+    const fallback =
+        'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+    String ua = fallback;
+    try {
+      ua = (await controller.getUserAgent()) ?? fallback;
+    } catch (_) {}
+    if (ua.contains(_appUserAgentTag)) return ua; // already set (preloaded)
+    ua = ua
+        .replaceAll('; wv)', ')')
+        .replaceAll(RegExp(r'Version/\d+(\.\d+)* '), '');
+    return '$ua $_appUserAgentTag/Android';
+  }
+
+  static const String _appUserAgentTag = 'GameOfCreators-Mobile';
 }
 
 class _WebViewScreenState extends State<WebViewScreen>
@@ -37,9 +60,6 @@ class _WebViewScreenState extends State<WebViewScreen>
   double _loadingProgress = 0.0;
   bool _canGoBack = false;
   DateTime? _lastBackPressed;
-  bool _authInProgress = false;
-  bool _optimizationsInjected = false;
-  bool _sessionInjected = false;
   bool _youtubeOAuthInProgress = false;
   String? _pendingNotificationUrl;
 
@@ -67,9 +87,7 @@ class _WebViewScreenState extends State<WebViewScreen>
   void _initializeWebView() {
     if (widget.preloadedController != null) {
       _webViewController = widget.preloadedController!;
-      setState(() {
-        _isLoading = false;
-      });
+      _isLoading = false;
     } else {
       late final PlatformWebViewControllerCreationParams params;
 
@@ -119,6 +137,7 @@ class _WebViewScreenState extends State<WebViewScreen>
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (int progress) {
+            if (!mounted) return;
             setState(() {
               _loadingProgress = progress / 100;
 
@@ -136,16 +155,14 @@ class _WebViewScreenState extends State<WebViewScreen>
               _isLoading = true;
               _hasError = false;
             });
-
-            // OPTIMIZATION: Inject performance optimizations as early as possible
-            // This happens before DOM is fully loaded for maximum impact
-            _injectEarlyPerformanceOptimizations();
           },
           onPageFinished: (String url) async {
+            if (!mounted) return;
             setState(() {
               _isLoading = false;
             });
             _updateBackButtonState();
+            _injectMobileOptimizations();
 
             // Don't interfere with myaccount.google.com - Google may redirect here
             // as an intermediate step before showing the consent screen.
@@ -159,14 +176,15 @@ class _WebViewScreenState extends State<WebViewScreen>
               // The consent screen should appear next, or Google will redirect to callback
             }
 
-            // Inject session only once if authenticated and on our domain
-            if (url.contains(AppConstants.websiteDomain) && !_sessionInjected) {
-              await _injectSupabaseSession();
-            }
+            // The native Google session is handed to the website right after
+            // native sign-in (see _handleNativeGoogleAuth). It used to be
+            // re-injected here on every app launch too, which reloaded the
+            // page to the home page and broke notification and deep links.
           },
           onWebResourceError: (WebResourceError error) {
             // Only show error for main frame failures (not sub-resources like images, ads, etc.)
             // This prevents false positives from minor resource load failures
+            if (!mounted) return;
             if (error.isForMainFrame ?? true) {
               debugPrint('❌ Main frame error: ${error.description}');
               setState(() {
@@ -283,6 +301,7 @@ class _WebViewScreenState extends State<WebViewScreen>
       );
 
     // Platform-specific configurations
+    Future<void> userAgentReady = Future.value();
     if (_webViewController.platform is AndroidWebViewController) {
       AndroidWebViewController.enableDebugging(false);
       final androidController =
@@ -300,48 +319,8 @@ class _WebViewScreenState extends State<WebViewScreen>
       // CRITICAL PERFORMANCE SETTINGS
       androidController.enableZoom(false); // Disable zoom for faster rendering
 
-      // Use a User-Agent that includes our app identifier for backend detection
-      // but maintains standard Chrome format for better Google account detection
-      // This helps Google recognize the webview and show account picker properly
-      androidController.setUserAgent(
-        'Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 GameOfCreators-Mobile/Android',
-      );
-
-      // PERFORMANCE OPTIMIZATION: Advanced caching and performance settings
-      androidController.runJavaScript('''
-        (function() {
-          // Enable AppCache if available
-          if (window.applicationCache) {
-            window.applicationCache.addEventListener('updateready', function() {
-              window.location.reload();
-            });
-          }
-
-          // Prefetch DNS for common resources
-          var dnsPrefetch = ['https://www.google-analytics.com', 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
-          dnsPrefetch.forEach(function(url) {
-            var link = document.createElement('link');
-            link.rel = 'dns-prefetch';
-            link.href = url;
-            document.head.appendChild(link);
-          });
-
-          // Enable passive event listeners for better scroll performance
-          if (typeof EventTarget !== 'undefined') {
-            var originalAddEventListener = EventTarget.prototype.addEventListener;
-            EventTarget.prototype.addEventListener = function(type, listener, options) {
-              if (type === 'touchstart' || type === 'touchmove' || type === 'wheel' || type === 'mousewheel') {
-                if (typeof options === 'boolean') {
-                  options = { capture: options, passive: true };
-                } else if (typeof options === 'object' && options.passive === undefined) {
-                  options.passive = true;
-                }
-              }
-              return originalAddEventListener.call(this, type, listener, options);
-            };
-          }
-        })();
-      ''');
+      userAgentReady = WebViewScreen.androidUserAgent(androidController)
+          .then(androidController.setUserAgent);
     } else if (_webViewController.platform is WebKitWebViewController) {
       final iosController =
           _webViewController.platform as WebKitWebViewController;
@@ -359,7 +338,8 @@ class _WebViewScreenState extends State<WebViewScreen>
     }
 
     if (widget.preloadedController == null) {
-      _loadWebsite();
+      // Set the user agent before the first request so Google pages accept it
+      userAgentReady.catchError((_) {}).whenComplete(_loadWebsite);
     } else {
       _injectMobileOptimizations();
     }
@@ -395,118 +375,27 @@ class _WebViewScreenState extends State<WebViewScreen>
 
     debugPrint('⚡ FAST LOAD: Initiating request to: $urlToLoad');
     _webViewController.loadRequest(Uri.parse(urlToLoad));
-
-    _injectMobileOptimizations();
   }
 
-  /// Inject early performance optimizations before DOM is fully loaded
-  void _injectEarlyPerformanceOptimizations() {
-    // Run critical performance scripts as early as possible
-    _webViewController.runJavaScript('''
-      (function() {
-        // Mark app start time
-        window.mobileAppLoadStart = performance.now();
-
-        // AGGRESSIVE: Force lazy loading for ALL images and iframes
-        if (document.documentElement) {
-          document.documentElement.setAttribute('loading', 'lazy');
-        }
-
-        // Intercept image loading to add lazy loading
-        var originalCreateElement = document.createElement;
-        document.createElement = function(tagName) {
-          var element = originalCreateElement.call(document, tagName);
-          if (tagName.toLowerCase() === 'img') {
-            element.setAttribute('loading', 'lazy');
-            element.setAttribute('decoding', 'async');
-          } else if (tagName.toLowerCase() === 'iframe') {
-            element.setAttribute('loading', 'lazy');
-          }
-          return element;
-        };
-
-        // Reduce image quality for faster loading
-        window.addEventListener('DOMContentLoaded', function() {
-          var imgs = document.getElementsByTagName('img');
-          for (var i = 0; i < imgs.length; i++) {
-            if (!imgs[i].hasAttribute('loading')) {
-              imgs[i].setAttribute('loading', 'lazy');
-              imgs[i].setAttribute('decoding', 'async');
-            }
-          }
-        });
-
-        // Preconnect to critical domains IMMEDIATELY
-        var criticalDomains = [
-          'https://www.gameofcreators.com',
-          'https://rjprmbjqetxkramwbrqo.supabase.co',
-          'https://fonts.googleapis.com',
-          'https://fonts.gstatic.com'
-        ];
-
-        if (document.head) {
-          criticalDomains.forEach(function(domain) {
-            var link = document.createElement('link');
-            link.rel = 'preconnect';
-            link.href = domain;
-            link.crossOrigin = 'anonymous';
-            document.head.appendChild(link);
-          });
-        }
-
-        console.log('🚀 Early optimizations injected at:', performance.now() - window.mobileAppLoadStart, 'ms');
-      })();
-    ''');
-  }
-
-  /// Inject mobile optimizations to disable zoom and improve UX
+  /// App-only tweaks for each page: no pinch zoom, no grey tap flash and no
+  /// overscroll glow. Text stays selectable so people can copy links and codes.
   void _injectMobileOptimizations() {
-    // Only inject once per session to avoid redundant operations
-    if (_optimizationsInjected) return;
-    _optimizationsInjected = true;
-
-    // OPTIMIZATION: Inject immediately without delay for faster load
-    // Use ultra-lightweight, minified code for instant execution
     _webViewController.runJavaScript('''
       (function() {
-        // Fast viewport setup - runs immediately
+        if (window.__gocAppTweaks) return;
+        window.__gocAppTweaks = true;
         var m=document.querySelector('meta[name="viewport"]')||document.createElement('meta');
         m.name='viewport';
-        m.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=0';
-        if(!m.parentNode)document.head.appendChild(m);
-
-        // Prevent zoom gestures
+        m.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=0,viewport-fit=cover';
+        if(!m.parentNode&&document.head)document.head.appendChild(m);
         ['gesturestart','gesturechange','gestureend'].forEach(function(e){
-          document.addEventListener(e,function(t){t.preventDefault()},{passive:!1})
+          document.addEventListener(e,function(t){t.preventDefault()},{passive:false});
         });
-
-        // Double-tap prevention
-        var t=0;
-        document.addEventListener('touchend',function(e){
-          var n=Date.now();
-          n-t<=300&&e.preventDefault();
-          t=n
-        },{passive:!1});
-
-        // Ultra-minified CSS injection for performance
         var s=document.createElement('style');
-        s.textContent='*{-webkit-tap-highlight-color:transparent;-webkit-user-select:none}input,textarea,[contenteditable]{-webkit-user-select:text!important}body{overscroll-behavior:none;-webkit-overflow-scrolling:touch}img{-webkit-user-drag:none}';
-        document.head.appendChild(s);
-
-        // Preconnect to critical domains for faster resource loading
-        ['https://www.gameofcreators.com','https://rjprmbjqetxkramwbrqo.supabase.co'].forEach(function(u){
-          var l=document.createElement('link');
-          l.rel='preconnect';
-          l.href=u;
-          document.head.appendChild(l);
-        });
-
-        // Performance reporting
-        if (typeof window.mobileAppLoadStart !== 'undefined') {
-          console.log('Mobile optimizations loaded in:', performance.now() - window.mobileAppLoadStart, 'ms');
-        }
+        s.textContent='*{-webkit-tap-highlight-color:transparent}html,body{overscroll-behavior-y:none}img{-webkit-user-drag:none}';
+        (document.head||document.documentElement).appendChild(s);
       })();
-    ''');
+    ''').catchError((_) {});
   }
 
   bool _isOAuthUrl(String url) {
@@ -590,7 +479,6 @@ class _WebViewScreenState extends State<WebViewScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Signing in with Google...'),
-            backgroundColor: AppConstants.primaryColor,
             duration: Duration(seconds: 2),
           ),
         );
@@ -625,9 +513,6 @@ class _WebViewScreenState extends State<WebViewScreen>
         debugPrint('🔄 Refresh Token: $refreshTokenPreview');
       }
 
-      // Reset the flag to allow injection after auth
-      _sessionInjected = false;
-
       // Inject session into WebView
       await _injectSupabaseSession();
 
@@ -637,8 +522,7 @@ class _WebViewScreenState extends State<WebViewScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Successfully signed in!'),
-            backgroundColor: Colors.green,
+            content: Text('Signed in'),
             duration: Duration(seconds: 2),
           ),
         );
@@ -647,10 +531,10 @@ class _WebViewScreenState extends State<WebViewScreen>
       debugPrint('❌ Native Google auth failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Sign-in failed: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 3),
+          const SnackBar(
+            content: Text("Couldn't sign in with Google. Please try again."),
+            backgroundColor: AppConstants.errorColor,
+            duration: Duration(seconds: 3),
           ),
         );
       }
@@ -667,9 +551,6 @@ class _WebViewScreenState extends State<WebViewScreen>
         debugPrint('⚠️ No valid session to inject');
         return;
       }
-
-      // Mark as injected to prevent loops
-      _sessionInjected = true;
 
       debugPrint('💉 Injecting Supabase session into WebView');
 
@@ -790,95 +671,129 @@ class _WebViewScreenState extends State<WebViewScreen>
     }
   }
 
-  /// Handle file selection for WebView uploads
-  /// Uses Android Photo Picker (no broad storage permissions needed)
+  /// Handle file selection for WebView uploads.
+  /// Images: choose camera or gallery (Android Photo Picker, no storage
+  /// permission). Anything else the page asks for (videos, CSV, PDF...) opens
+  /// the system file picker. Before, every upload was forced to a single image.
   Future<List<String>> _androidFilePicker(FileSelectorParams params) async {
-    debugPrint('📁 File picker requested');
-    debugPrint('📁 Accept types: ${params.acceptTypes}');
-    debugPrint('📁 Mode: ${params.mode}');
+    final accept = params.acceptTypes
+        .expand((t) => t.split(','))
+        .map((t) => t.trim().toLowerCase())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final multiple = params.mode == FileSelectorMode.openMultiple;
+    final imagesOnly =
+        accept.isNotEmpty && accept.every((t) => t.startsWith('image/'));
 
     try {
-      // Show dialog to choose between camera and gallery
-      // No permission request needed - image_picker handles it automatically
       if (!mounted) return [];
+      if (imagesOnly) return await _pickImages(multiple: multiple);
 
-      final source = await showDialog<ImageSource>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Choose Image Source'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.photo_library),
-                title: const Text('Gallery'),
-                onTap: () => Navigator.pop(context, ImageSource.gallery),
-              ),
-              ListTile(
-                leading: const Icon(Icons.camera_alt),
-                title: const Text('Camera'),
-                onTap: () => Navigator.pop(context, ImageSource.camera),
-              ),
-            ],
-          ),
-        ),
+      final videosOnly =
+          accept.isNotEmpty && accept.every((t) => t.startsWith('video/'));
+      final extensions = accept
+          .where((t) => t.startsWith('.'))
+          .map((t) => t.substring(1))
+          .toList();
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: multiple,
+        type: videosOnly
+            ? FileType.video
+            : (extensions.isNotEmpty && extensions.length == accept.length)
+            ? FileType.custom
+            : FileType.any,
+        allowedExtensions:
+            (extensions.isNotEmpty && extensions.length == accept.length)
+            ? extensions
+            : null,
       );
-
-      if (source == null) {
-        debugPrint('❌ User cancelled image source selection');
-        return [];
-      }
-
-      // Request camera permission only when using camera
-      if (source == ImageSource.camera) {
-        final cameraStatus = await Permission.camera.request();
-        if (!cameraStatus.isGranted) {
-          debugPrint('❌ Camera permission denied');
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Camera permission is required to take photos'),
-                backgroundColor: Colors.red,
-              ),
-            );
-          }
-          return [];
-        }
-      }
-
-      // Pick image - image_picker uses Android Photo Picker on Android 13+
-      // No READ_MEDIA_IMAGES permission needed!
-      final ImagePicker picker = ImagePicker();
-      final XFile? image = await picker.pickImage(
-        source: source,
-        maxWidth: 1920,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
-
-      if (image == null) {
-        debugPrint('❌ No image selected');
-        return [];
-      }
-
-      // Convert path to file:// URI format
-      final filePath = image.path;
-      final fileUri = 'file://$filePath';
-      debugPrint('✅ Image selected: $filePath');
-      debugPrint('✅ File URI: $fileUri');
-      return [fileUri];
+      if (result == null) return [];
+      return result.files
+          .where((f) => f.path != null)
+          .map((f) => Uri.file(f.path!).toString())
+          .toList();
     } catch (e) {
       debugPrint('❌ Error picking file: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error selecting file: $e'),
-            backgroundColor: Colors.red,
+          const SnackBar(
+            content: Text("Couldn't attach that file. Please try again."),
+            backgroundColor: AppConstants.errorColor,
           ),
         );
       }
       return [];
     }
+  }
+
+  Future<List<String>> _pickImages({required bool multiple}) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: AppConstants.surfaceColor,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Choose from gallery'),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                onTap: () => Navigator.pop(context, ImageSource.gallery),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Take a photo'),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                onTap: () => Navigator.pop(context, ImageSource.camera),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (source == null) return [];
+
+    // Request camera permission only when using camera
+    if (source == ImageSource.camera) {
+      final cameraStatus = await Permission.camera.request();
+      if (!cameraStatus.isGranted) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Allow camera access to take a photo')),
+          );
+        }
+        return [];
+      }
+    }
+
+    final picker = ImagePicker();
+    final List<XFile> images;
+    if (source == ImageSource.gallery && multiple) {
+      images = await picker.pickMultiImage(
+        maxWidth: 1920,
+        maxHeight: 1920,
+        imageQuality: 85,
+      );
+    } else {
+      final image = await picker.pickImage(
+        source: source,
+        maxWidth: 1920,
+        maxHeight: 1920,
+        imageQuality: 85,
+      );
+      images = image == null ? [] : [image];
+    }
+    return images.map((i) => Uri.file(i.path).toString()).toList();
   }
 
   /// Launch external URLs in system browser
@@ -888,13 +803,6 @@ class _WebViewScreenState extends State<WebViewScreen>
 
       // Show instructions to the user
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Opening external link...'),
-            backgroundColor: AppConstants.primaryColor,
-            duration: const Duration(seconds: 2),
-          ),
-        );
       }
 
       final launched = await launchUrl(
@@ -910,10 +818,10 @@ class _WebViewScreenState extends State<WebViewScreen>
       // If launching fails, show a snackbar to the user
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not open browser: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 3),
+          const SnackBar(
+            content: Text("Couldn't open this link."),
+            backgroundColor: AppConstants.errorColor,
+            duration: Duration(seconds: 3),
           ),
         );
       }
@@ -923,6 +831,7 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// Update back button state
   Future<void> _updateBackButtonState() async {
     final canGoBack = await _webViewController.canGoBack();
+    if (!mounted) return;
     setState(() {
       _canGoBack = canGoBack;
     });
@@ -947,12 +856,6 @@ class _WebViewScreenState extends State<WebViewScreen>
         SnackBar(
           content: const Text(AppConstants.exitWarningMessage),
           duration: AppConstants.exitWarningDuration,
-          backgroundColor: AppConstants.primaryColor,
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.all(16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
         ),
       );
       return false;
@@ -980,6 +883,7 @@ class _WebViewScreenState extends State<WebViewScreen>
         }
       },
       child: Scaffold(
+        backgroundColor: AppConstants.backgroundColor,
         body: SafeArea(
           child: Stack(
             children: [
@@ -1011,10 +915,7 @@ class _WebViewScreenState extends State<WebViewScreen>
 
               // Initial loading overlay
               if (_isLoading && _loadingProgress < 0.3)
-                LoadingWidget(
-                  message: 'Loading ${AppConstants.appName}...',
-                  progress: _loadingProgress,
-                ),
+                LoadingWidget(progress: _loadingProgress),
             ],
           ),
         ),
@@ -1027,10 +928,7 @@ class _WebViewScreenState extends State<WebViewScreen>
     if (_errorMessage?.contains('net::') ?? false) {
       return NoInternetWidget(onRetry: _loadWebsite);
     }
-    return PageLoadErrorWidget(
-      onRetry: _loadWebsite,
-      errorMessage: _errorMessage,
-    );
+    return PageLoadErrorWidget(onRetry: _loadWebsite);
   }
 
   @override

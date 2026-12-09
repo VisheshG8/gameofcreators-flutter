@@ -7,10 +7,7 @@ class AppConstants {
 
   // App Info
   static const String appName = 'Game of Creators';
-  static const String appVersion = '1.0.5';
-
-  // Splash Screen
-  static const Duration splashDuration = Duration(milliseconds: 2000); // Reduced from 3s to 2s for faster load
+  static const String appVersion = '1.1.0';
 
   // WebView Settings
   static const bool enableJavaScript = true;
@@ -23,27 +20,31 @@ class AppConstants {
   static const bool enableDNSPrefetch = true; // Prefetch DNS for faster resource loading
   static const bool enablePassiveEventListeners = true; // Better scroll performance
 
-  // Theme Colors
-  static const Color primaryColor = Color(0xFFD4AF37);
-  static const Color secondaryColor = Color(0xFF9CA3AF);
-  static const Color backgroundColor = Color(0xFF1a1a2e);
-  static const Color darkBackgroundColor = Color(0xFF0f0f1e);
-  static const Color accentColor = Color(0xFFD4AF37);
-  static const Color splashBackground = Color(0xFF1F1F3A);
-  static const Color textColor = Color(0xFFC7C7D1);
+  // Theme Colors (match the web platform: black / white / orange)
+  static const Color primaryColor = Color(0xFFF26627); // brand orange
+  static const Color primaryColorLight = Color(0xFFF7941D); // orange gradient end
+  static const Color secondaryColor = Color(0xFFA1A1AA); // muted text
+  static const Color backgroundColor = Color(0xFF000000);
+  static const Color darkBackgroundColor = Color(0xFF000000);
+  static const Color surfaceColor = Color(0xFF111111); // cards, sheets
+  static const Color borderColor = Color(0xFF262626);
+  static const Color accentColor = primaryColor;
+  static const Color splashBackground = Color(0xFF000000);
+  static const Color textColor = Color(0xFFFFFFFF);
+  static const Color successColor = Color(0xFF22C55E);
+  static const Color errorColor = Color(0xFFEF4444);
 
-  // Gradient Colors for Splash
-  static const List<Color> splashGradientColors = [
-    Color(0xFF1F1F3A), // Dark purple/navy
-    Color(0xFF1a1a2e),
-    Color(0xFF16213e),
-  ];
+  // Splash timing: shown at least this long, and at most until the page is ready
+  static const Duration splashMinDuration = Duration(milliseconds: 700);
+  static const Duration splashMaxDuration = Duration(seconds: 4);
 
   // Error Messages
+  static const String noInternetTitle = "You're offline";
   static const String noInternetMessage =
-      'No internet connection. Please check your network and try again.';
+      'Check your internet connection and try again.';
+  static const String loadErrorTitle = "Couldn't load this page";
   static const String loadErrorMessage =
-      'Failed to load the page. Please try again.';
+      'Something went wrong while loading. Please try again.';
   static const String timeoutMessage =
       'Request timed out. Please check your connection.';
 

@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 
-/// Custom error widget with retry functionality
+/// Full-screen error state with a retry button.
 class CustomErrorWidget extends StatelessWidget {
+  final String title;
   final String message;
   final VoidCallback onRetry;
   final IconData? icon;
 
   const CustomErrorWidget({
     super.key,
+    required this.title,
     required this.message,
     required this.onRetry,
     this.icon,
@@ -16,67 +18,74 @@ class CustomErrorWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: AppConstants.splashGradientColors,
-        ),
-      ),
+    return ColoredBox(
+      color: AppConstants.backgroundColor,
       child: Center(
         child: Padding(
-          padding: const EdgeInsets.all(32.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Error icon
-              Icon(
-                icon ?? Icons.error_outline,
-                size: 80,
-                color: AppConstants.accentColor,
-              ),
-
-              const SizedBox(height: 24),
-
-              // Error message
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-
-              const SizedBox(height: 40),
-
-              // Retry button
-              ElevatedButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh),
-                label: const Text(
-                  'Try Again',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: AppConstants.primaryColor.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: AppConstants.primaryColor.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Icon(
+                    icon ?? Icons.error_outline_rounded,
+                    size: 32,
+                    color: AppConstants.primaryColor,
                   ),
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppConstants.primaryColor,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 32,
-                    vertical: 16,
+                const SizedBox(height: 24),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppConstants.textColor,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                  elevation: 5,
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppConstants.secondaryColor,
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    onPressed: onRetry,
+                    icon: const Icon(Icons.refresh_rounded, size: 20),
+                    label: const Text('Try again'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppConstants.textColor,
+                      foregroundColor: AppConstants.backgroundColor,
+                      textStyle: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -88,17 +97,15 @@ class CustomErrorWidget extends StatelessWidget {
 class NoInternetWidget extends StatelessWidget {
   final VoidCallback onRetry;
 
-  const NoInternetWidget({
-    super.key,
-    required this.onRetry,
-  });
+  const NoInternetWidget({super.key, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
     return CustomErrorWidget(
+      title: AppConstants.noInternetTitle,
       message: AppConstants.noInternetMessage,
       onRetry: onRetry,
-      icon: Icons.wifi_off,
+      icon: Icons.wifi_off_rounded,
     );
   }
 }
@@ -106,20 +113,16 @@ class NoInternetWidget extends StatelessWidget {
 /// Page load error widget
 class PageLoadErrorWidget extends StatelessWidget {
   final VoidCallback onRetry;
-  final String? errorMessage;
 
-  const PageLoadErrorWidget({
-    super.key,
-    required this.onRetry,
-    this.errorMessage,
-  });
+  const PageLoadErrorWidget({super.key, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
     return CustomErrorWidget(
-      message: errorMessage ?? AppConstants.loadErrorMessage,
+      title: AppConstants.loadErrorTitle,
+      message: AppConstants.loadErrorMessage,
       onRetry: onRetry,
-      icon: Icons.cloud_off,
+      icon: Icons.cloud_off_rounded,
     );
   }
 }
