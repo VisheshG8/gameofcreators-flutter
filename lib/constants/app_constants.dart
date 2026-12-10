@@ -7,7 +7,7 @@ class AppConstants {
 
   // App Info
   static const String appName = 'Game of Creators';
-  static const String appVersion = '1.1.0';
+  static const String appVersion = '2.0.0';
 
   // WebView Settings
   static const bool enableJavaScript = true;
