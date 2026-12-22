@@ -14,12 +14,28 @@ class AuthService {
     scopes: ['email', 'profile'],
   );
 
-  /// Initialize Supabase
+  /// Initialize Supabase.
+  ///
+  /// The app only uses Supabase to turn a native Google sign-in into a
+  /// session, which it then hands to the website inside the WebView. From
+  /// then on the website owns that session and refreshes it itself.
+  ///
+  /// So the app must not keep or refresh its own copy. Supabase refresh
+  /// tokens can be used only once: when the app saved the session and
+  /// refreshed it on the next launch, the website's copy became an already
+  /// used token, Supabase treated that as token theft and ended the session,
+  /// and people had to sign in again every time they reopened the app.
+  /// No storage and no auto refresh here means the website's session is the
+  /// only one in use.
   static Future<void> initializeSupabase() async {
     await Supabase.initialize(
       url: AppConstants.supabaseUrl,
       anonKey: AppConstants.supabaseAnonKey,
       debug: false, // Set to true for debugging
+      authOptions: const FlutterAuthClientOptions(
+        autoRefreshToken: false,
+        localStorage: EmptyLocalStorage(),
+      ),
     );
   }
 
@@ -59,7 +75,8 @@ class AuthService {
     }
   }
 
-  /// Sign out from both Google and Supabase
+  /// Sign out from both Google and Supabase.
+  /// Note: this also ends the website's session (same Supabase session).
   Future<void> signOut() async {
     try {
       await _googleSignIn.signOut();
