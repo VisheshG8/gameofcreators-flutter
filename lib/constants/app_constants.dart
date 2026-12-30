@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 class AppConstants {
   // Website URL
-  static const String websiteUrl = 'https://www.gameofcreators.com/';
-  static const String websiteDomain = 'gameofcreators.com';
+  static const String websiteUrl = 'https://pregoc.vercel.app/';
+  static const String websiteDomain = 'pregoc.vercel.app';
 
   // App Info
   static const String appName = 'Game of Creators';
