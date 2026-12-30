@@ -200,6 +200,7 @@ class _WebViewScreenState extends State<WebViewScreen>
             }
           },
           onNavigationRequest: (NavigationRequest request) async {
+            if (!request.isMainFrame) return NavigationDecision.navigate;
             // PRIORITY 1: Allow navigation from notifications/deep links (bypass all checks)
             if (_pendingNotificationUrl != null) {
               debugPrint('🔔 Deep Link Navigation Request: ${request.url}');

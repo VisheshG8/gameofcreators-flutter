@@ -9,6 +9,7 @@ import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.webkit.CookieManager
 import android.webkit.WebView
 import io.flutter.embedding.android.FlutterActivity
 
@@ -37,6 +38,30 @@ class MainActivity : FlutterActivity() {
             Log.d("MainActivity", "✅ WebView optimizations enabled")
         } catch (e: Exception) {
             Log.e("MainActivity", "❌ Failed to enable WebView optimizations: ${e.message}")
+        }
+    }
+
+    /**
+     * Android WebView writes cookies to disk only every ~30 seconds. When the
+     * app is swiped away before that, the website's login cookies (and each
+     * refreshed token) were lost, so the next launch opened signed out.
+     * Write them to disk every time the app leaves the screen.
+     */
+    override fun onPause() {
+        super.onPause()
+        flushCookies()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        flushCookies()
+    }
+
+    private fun flushCookies() {
+        try {
+            CookieManager.getInstance().flush()
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Cookie flush failed: ${e.message}")
         }
     }
 
